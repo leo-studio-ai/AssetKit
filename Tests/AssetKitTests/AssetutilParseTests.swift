@@ -64,7 +64,9 @@ struct AssetutilParseTests {
         try assertHeader(entries.first)
 
         let renditions = entries.dropFirst().filter { $0["AssetType"] as? String == "Icon Image" }
-        #expect(renditions.count == 2, "expected two raw Icon Image renditions (@2x and @3x)")
+        // @2x, @3x, and the @3x source keyed again as the 90 pt
+        // large-phone icon (subtype 1792), as actool 26.6 emits it.
+        #expect(renditions.count == 3, "expected three raw Icon Image renditions")
 
         for (i, rendition) in renditions.enumerated() {
             #expect(rendition["Idiom"] as? String == "phone", "rendition[\(i)] idiom")
@@ -75,7 +77,8 @@ struct AssetutilParseTests {
             #expect((rendition["Colorspace"] as? String)?.lowercased() == "srgb", "rendition[\(i)] Colorspace")
         }
 
-        let twoX = renditions.first { ($0["Scale"] as? Int) == 2 }
+        let twoX = renditions.first { ($0["Scale"] as? Int) == 2 && $0["Subtype"] == nil }
+        let largePhone = renditions.first { ($0["Subtype"] as? Int) == 1792 }
         let threeX = renditions.first { ($0["Scale"] as? Int) == 3 }
         #expect(twoX?["PixelWidth"] as? Int == 120)
         #expect(twoX?["PixelHeight"] as? Int == 120)
@@ -83,6 +86,9 @@ struct AssetutilParseTests {
         #expect(threeX?["PixelWidth"] as? Int == 180)
         #expect(threeX?["PixelHeight"] as? Int == 180)
         #expect(threeX?["RenditionName"] as? String == "icon@3x.png")
+        #expect(largePhone?["Scale"] as? Int == 2)
+        #expect(largePhone?["PixelWidth"] as? Int == 180)
+        #expect(largePhone?["Icon Index"] as? Int == 2)
     }
 
     private func assertHeader(_ header: [String: Any]?) throws {
