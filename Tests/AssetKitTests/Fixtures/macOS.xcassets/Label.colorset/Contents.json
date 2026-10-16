@@ -1,0 +1,15 @@
+{
+  "colors": [
+    {
+      "color": {
+        "platform": "osx",
+        "reference": "labelColor"
+      },
+      "idiom": "universal"
+    }
+  ],
+  "info": {
+    "author": "xtool",
+    "version": 1
+  }
+}

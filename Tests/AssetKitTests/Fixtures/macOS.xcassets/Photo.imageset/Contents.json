@@ -1,0 +1,13 @@
+{
+  "images": [
+    {
+      "filename": "photo.jpg",
+      "idiom": "universal",
+      "scale": "1x"
+    }
+  ],
+  "info": {
+    "author": "xtool",
+    "version": 1
+  }
+}
