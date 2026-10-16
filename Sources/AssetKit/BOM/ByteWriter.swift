@@ -64,6 +64,10 @@ struct ByteWriter {
         data.append(contentsOf: [UInt8](repeating: 0, count: count))
     }
 
+    mutating func alignTo16() {
+        writeZeros((16 - offset % 16) % 16)
+    }
+
     mutating func patchBE(_ value: UInt32, at offset: Int) {
         data[data.startIndex + offset + 0] = UInt8(value >> 24 & 0xFF)
         data[data.startIndex + offset + 1] = UInt8(value >> 16 & 0xFF)

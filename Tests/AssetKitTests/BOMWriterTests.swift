@@ -14,12 +14,21 @@ struct BOMWriterTests {
         #expect(Array(bytes.prefix(8)) == Array("BOMStore".utf8))
         // version is BE u32 at 0x08
         #expect(bytes[8...11] == [0, 0, 0, 1])
-        // numberOfBlocks is BE u32 at 0x0C; we have 2 (block 0 reserved + 1 we added)
-        #expect(bytes[12...15] == [0, 0, 0, 2])
-        let indexOff = readU32BE(data, 0x10)
-        let varsOff = readU32BE(data, 0x18)
-        #expect(indexOff > 0)
-        #expect(varsOff > indexOff)
+        // numberOfBlocks is BE u32 at 0x0C: the one block we added (the
+        // reserved null block 0 is not counted).
+        #expect(bytes[12...15] == [0, 0, 0, 1])
+        let indexOff = Int(readU32BE(data, 0x10))
+        let indexLen = Int(readU32BE(data, 0x14))
+        let varsOff = Int(readU32BE(data, 0x18))
+        // The block starts right after the header; vars, then the index
+        // follow, each on a 16-byte boundary.
+        #expect(readU32BE(data, indexOff + 4 + 8) == 512)
+        #expect(varsOff == 528)
+        #expect(indexOff % 16 == 0 && indexOff > varsOff)
+        // 256 index slots plus the empty 20-byte free list run to the end.
+        #expect(readU32BE(data, indexOff) == 256)
+        #expect(indexLen == 4 + 256 * 8 + 20)
+        #expect(indexOff + indexLen == data.count)
     }
 
     @Test("Tree round-trip: parse our own output structurally")
