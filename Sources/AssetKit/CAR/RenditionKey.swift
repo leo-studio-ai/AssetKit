@@ -128,19 +128,23 @@ struct RenditionKey: Hashable, Sendable {
     func encode(format: [AttributeID]) -> Data {
         var w = ByteWriter()
         for attribute in format {
-            switch attribute {
-            case .appearance: w.writeLE(appearance)
-            case .localization: w.writeLE(localization)
-            case .scale: w.writeLE(scale)
-            case .idiom: w.writeLE(idiom)
-            case .subtype: w.writeLE(subtype)
-            case .dimension2: w.writeLE(dimension2)
-            case .identifier: w.writeLE(identifier)
-            case .element: w.writeLE(element)
-            case .part: w.writeLE(part)
-            }
+            w.writeLE(token(attribute))
         }
         return w.data
+    }
+
+    func token(_ attribute: AttributeID) -> UInt16 {
+        switch attribute {
+        case .appearance: appearance
+        case .localization: localization
+        case .scale: scale
+        case .idiom: idiom
+        case .subtype: subtype
+        case .dimension2: dimension2
+        case .identifier: identifier
+        case .element: element
+        case .part: part
+        }
     }
 
     /// Decodes a key packed in `v1KeyFormat` order. Returns nil for other

@@ -39,12 +39,9 @@ struct CARWriter: Sendable {
         let keyFormat: [AttributeID] = usesIconIndex ? v1KeyFormat : baseKeyFormat
 
         let identifiers = Dictionary(uniqueKeysWithValues: layout.assets.map { ($0.name, $0.identifier) })
-        let renditionEntries = renditions.map { rendition in
-            BOMTree.Entry(
-                key: RenditionKey(rendition: rendition, identifier: identifiers[rendition.name])
-                    .encode(format: keyFormat),
-                value: csiData(for: rendition)
-            )
+        let keys = renditions.map { RenditionKey(rendition: $0, identifier: identifiers[$0.name]) }
+        let renditionEntries = zip(keys, renditions).map { key, rendition in
+            BOMTree.Entry(key: key.encode(format: keyFormat), value: csiData(for: rendition))
         }
         let facetEntries = layout.assets.map { asset in
             BOMTree.Entry(
@@ -53,12 +50,13 @@ struct CARWriter: Sendable {
             )
         }
         let appearanceEntries = AppearanceKeys.entries(used: layout.usedAppearances)
-        let bitmapEntries = layout.assets.compactMap { asset -> (key: UInt32, value: Data)? in
-            guard let descriptor = BitmapKeys.descriptor(
-                forAsset: asset.name,
-                renditions: asset.renditions
-            ) else { return nil }
-            return (UInt32(asset.identifier), descriptor.encode())
+        // actool writes a BITMAPKEYS row for every asset.
+        let keysByIdentifier = Dictionary(grouping: keys, by: \.identifier)
+        let bitmapEntries = layout.assets.map { asset in
+            (
+                key: UInt32(asset.identifier),
+                value: BitmapKeys.descriptor(keys: keysByIdentifier[asset.identifier] ?? [], format: keyFormat)
+            )
         }
 
         let headerID = bom.addBlock(CARHeaderBlock.data(renditionCount: UInt32(renditions.count)))

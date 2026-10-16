@@ -141,4 +141,18 @@ struct RenditionKeyTests {
             #expect(FacetKeys.nameHash(name) == identifier, "\(name)")
         }
     }
+
+    @Test("BITMAPKEYS rows mask the attribute values an asset uses")
+    func bitmapKeysMask() {
+        // An iPhone app icon: 1x MultiSized container, 2x icon, and the 3x
+        // large-phone variant. actool 26.6 wrote this row for it.
+        let keys = [
+            RenditionKey(scale: 1, idiom: 1, dimension2: 0),
+            RenditionKey(scale: 2, idiom: 1, dimension2: 1),
+            RenditionKey(scale: 3, idiom: 1, subtype: 1792, dimension2: 2),
+        ]
+        let row = BitmapKeys.descriptor(keys: keys, format: v1KeyFormat)
+        let words: [UInt32] = [1, 0, 40, 9, .max, 0x1, 0xE, 0x2, 0x10001, 0x7, .max, .max, .max]
+        #expect(row == Data(words.flatMap { withUnsafeBytes(of: $0.littleEndian, Array.init) }))
+    }
 }

@@ -222,16 +222,15 @@ struct ColorSpaceTests {
             == colorKey(appearance: 1, identifier: identifier))
     }
 
-    @Test("BITMAPKEYS carries a colorset row with marker 0x02")
+    @Test("BITMAPKEYS carries a colorset row")
     func colorBitmapKeysRow() throws {
         let set = try loadColorSet(name: "Srgb", space: "srgb",
                                    lightComponents: rgbComponents([1, 0.5, 0.25, 1]),
                                    darkComponents: rgbComponents([0, 0, 0, 1]))
         let renditions = try ColorRenderer.renditions(for: set)
-        let descriptor = try #require(BitmapKeys.descriptor(
-            forAsset: "Srgb", renditions: renditions))
         // actool 27.0 value for a universal light+dark colorset, verbatim.
-        let encoded = descriptor.encode()
+        let encoded = BitmapKeys.descriptor(
+            keys: renditions.map { RenditionKey(rendition: $0) }, format: baseKeyFormat)
         if encoded != bytes("01000000000000002400000008000000ffffffff01000000020000000100000001000000ffffffffffffffffffffffff") {
             Issue.record("descriptor mismatch: \(encoded.map { String(format: "%02x", $0) }.joined())")
         }
