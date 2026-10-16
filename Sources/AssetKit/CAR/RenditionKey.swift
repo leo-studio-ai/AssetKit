@@ -51,7 +51,7 @@ struct RenditionKey: Hashable, Sendable {
         self.scale = rendition.scale?.rawValueByte ?? 0
         self.idiom = rendition.idiom.rawValueByte
         self.subtype = rendition.subtype ?? 0
-        self.identifier = UInt16(FacetKeys.nameHash(rendition.name) & 0xFFFF)
+        self.identifier = FacetKeys.nameHash(rendition.name)
         switch rendition.body {
         case .bitmap(let body):
             self.element = Element.bitmap.rawValue

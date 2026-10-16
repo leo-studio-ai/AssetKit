@@ -32,10 +32,8 @@ public struct AppIconBundle: Sendable {
 
     /// Loose PNG files that must be copied into the app bundle root
     /// alongside `Assets.car`, named per `CFBundleIconFiles` entries (e.g.
-    /// `AppIcon60x60@2x.png`). SpringBoard's icon-rendering pipeline reads
-    /// these directly when CoreUI's rendition lookup misses (which happens
-    /// when our CRC32-derived NameIdentifier differs from actool's hash) --
-    /// without these files, home-screen icons fail to render.
+    /// `AppIcon60x60@2x.png`). SpringBoard's icon-rendering pipeline falls
+    /// back to these when it does not resolve the icon through the car.
     public var looseFiles: [LooseFile]
 
     public init(

@@ -128,14 +128,17 @@ struct RenditionKeyTests {
         #expect(key.dimension2 == 0)
     }
 
-    @Test("nameHash is stable across calls for the same name")
-    func nameHashStable() {
-        // CoreUI only requires the identifier to match across our own FACETKEYS
-        // and RENDITIONS trees in the same .car; the exact algorithm doesn't
-        // need to match actool. We use CRC32-IEEE so the value is reproducible.
-        let a = FacetKeys.nameHash("AppIcon")
-        let b = FacetKeys.nameHash("AppIcon")
-        #expect(a == b)
-        #expect(FacetKeys.nameHash("AppIcon") != FacetKeys.nameHash("Accent"))
+    @Test("nameHash reproduces actool's NameIdentifier")
+    func nameHashMatchesActool() {
+        // NameIdentifier values Apple's actool 26.6 (17F113) wrote for these
+        // asset names, read back with `assetutil --info`.
+        let golden: [(String, UInt16)] = [
+            ("Accent", 2774), ("AppIcon", 6849), ("Glyph", 24215),
+            ("Gray", 17054), ("Label", 52615), ("Photo", 12925),
+            ("Vector", 21499), ("Wide", 6461), ("Both", 2901),
+        ]
+        for (name, identifier) in golden {
+            #expect(FacetKeys.nameHash(name) == identifier, "\(name)")
+        }
     }
 }

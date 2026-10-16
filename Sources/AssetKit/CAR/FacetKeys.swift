@@ -12,8 +12,7 @@ enum FacetKeys {
         var w = ByteWriter()
         w.writeLE(UInt16(0))            // cursorHotSpotX
         w.writeLE(UInt16(0))            // cursorHotSpotY
-        let crc = nameHash(name)
-        let identifier = UInt16(crc & 0xFFFF)
+        let identifier = nameHash(name)
         let pairs = kind.pairs(identifier: identifier)
         w.writeLE(UInt16(pairs.count))
         for (attrName, attrValue) in pairs {
@@ -52,19 +51,24 @@ enum FacetKeys {
         }
     }
 
-    /// CRC32 (IEEE) of the asset name, truncated to 16 bits for the identifier slot.
-    static func nameHash(_ name: String) -> UInt32 {
-        var crc: UInt32 = 0xFFFFFFFF
+    /// The NameIdentifier actool assigns an asset name: a Bernstein
+    /// multiply-by-33 hash seeded with 0x189D7 over the UTF-8 bytes, kept in
+    /// 64 bits, then folded to 16 bits with the same multiplier (Horner over
+    /// the four 16-bit limbs, high limb last). Zero is reserved, so a zero
+    /// fold becomes 1. Matching actool's identifiers keeps lookups that hash
+    /// the name themselves working, and makes our cars diffable against
+    /// actool's. Algorithm and golden values as documented by
+    /// https://github.com/viraptor/actool (src/name_hash.rs).
+    static func nameHash(_ name: String) -> UInt16 {
+        var h: UInt64 = 0x189D7
         for byte in name.utf8 {
-            crc ^= UInt32(byte)
-            for _ in 0..<8 {
-                if crc & 1 != 0 {
-                    crc = (crc >> 1) ^ 0xEDB88320
-                } else {
-                    crc >>= 1
-                }
-            }
+            h = h &* 33 &+ UInt64(byte)
         }
-        return crc ^ 0xFFFFFFFF
+        var folded: UInt64 = 0
+        for shift in [0, 16, 32, 48] as [UInt64] {
+            folded = folded &* 33 &+ ((h >> shift) & 0xFFFF)
+        }
+        let result = UInt16(truncatingIfNeeded: folded)
+        return result == 0 ? 1 : result
     }
 }

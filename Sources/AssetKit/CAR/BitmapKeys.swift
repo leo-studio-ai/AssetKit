@@ -101,7 +101,7 @@ enum BitmapKeys {
     static func entries(for assets: [(name: String, descriptor: Descriptor)]) -> [BOMTree.InlineKeyEntry] {
         return assets.map { asset in
             BOMTree.InlineKeyEntry(
-                key: FacetKeys.nameHash(asset.name) & 0xFFFF,
+                key: UInt32(FacetKeys.nameHash(asset.name)),
                 value: asset.descriptor.encode()
             )
         }
