@@ -79,12 +79,12 @@ struct RenditionKeyTests {
         #expect(BOMTree.byteCompare(appAny, appDark) < 0)
     }
 
-    @Test("Preserved-source SVG rendition keys land at part=42, scale=1 (matches reference)")
+    @Test("Preserved-source SVG rendition keys land at part=181 with no scale (actool 26.6)")
     func preservedSourceSVGKey() {
         let rendition = Rendition(
             name: "Svg",
             idiom: .universal,
-            scale: .x1,
+            scale: nil,
             appearance: nil,
             gamut: nil,
             body: .preservedSource(PreservedSourceBody(
@@ -94,13 +94,11 @@ struct RenditionKeyTests {
             ))
         )
         let key = RenditionKey(rendition: rendition)
-        // Reference Assets.car: SVG vector source rendition sits under
-        // (scale=1, element=85, part=42). Drifting either value here orphans
-        // the rendition from CoreUI's lookup tree — silently, because the
-        // CSI bytes still parse cleanly.
-        #expect(key.scale == 1)
+        // actool 26.6: the SVG source sits under (scale=0, element=85,
+        // part=181), next to its rasters.
+        #expect(key.scale == 0)
         #expect(key.element == 85)
-        #expect(key.part == 42)
+        #expect(key.part == 181)
         #expect(key.dimension2 == 0)
     }
 

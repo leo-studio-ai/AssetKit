@@ -29,10 +29,8 @@ enum SVGSource {
         out.append(Rendition(
             name: context.assetName,
             idiom: context.idiom,
-            // Reference packs the vector source into the scale=1 slot
-            // regardless of file naming; see ADR 0002 and
-            // docs/coreui-970-format.md §7.
-            scale: .x1,
+            // actool 26.6 keys the vector source without a scale.
+            scale: nil,
             appearance: context.appearance,
             gamut: nil,
             body: .preservedSource(PreservedSourceBody(

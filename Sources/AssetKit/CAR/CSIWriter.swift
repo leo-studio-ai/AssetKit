@@ -22,17 +22,13 @@ enum CSIWriter {
         // for `.appIcon`. Matches what UIImage(named:) walks for imageset
         // resolution.
         //
-        // Bits 2 and 8 (0x104): set when this bitmap was rasterised from a
-        // vector source (SVG / PDF). Matches actool's reference output for
-        // SVG-rasterised bitmaps (flags=0x114 vs flags=0x10 for native PNG).
-        // Bit 2 (0x04) is also set on the standalone vector source rendition
-        // emitted from `preservedSource(.svg)`; the pair (0x04, 0x100)
-        // together appears to mark "rendition is a raster derived from a
-        // vector source", letting CoreUI's runtime branch into the
-        // re-rasterise-from-vector path at non-intrinsic sizes.
+        // Bit 2 (0x04): rasterised from a vector source (SVG), as actool
+        // 26.6 marks them (flags 0x14 vs 0x10 for a PNG). actool adds 0x100
+        // ("Preserved Vector Representation") only when the image set asks
+        // to preserve vector data, which AssetKit does not read.
         var renditionFlags: UInt32 = (body.kind == .image) ? 0x10 : 0x00
         if body.derivedFromVector {
-            renditionFlags |= 0x104
+            renditionFlags |= 0x04
         }
 
         let header = CSIHeader.encode(
