@@ -97,16 +97,6 @@ enum BitmapKeys {
         }
     }
 
-    /// Per-asset BITMAPKEYS entry: `(NameIdentifier, descriptor bytes)`.
-    static func entries(for assets: [(name: String, descriptor: Descriptor)]) -> [BOMTree.InlineKeyEntry] {
-        return assets.map { asset in
-            BOMTree.InlineKeyEntry(
-                key: UInt32(FacetKeys.nameHash(asset.name)),
-                value: asset.descriptor.encode()
-            )
-        }
-    }
-
     /// Derive the BITMAPKEYS descriptor for one asset from its rendition list.
     /// Returns `nil` only for assets with no bitmap, preserved-source, or
     /// color renditions (actool 27.0 writes a BITMAPKEYS row for colorsets

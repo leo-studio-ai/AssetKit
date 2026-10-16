@@ -91,6 +91,41 @@ struct AssetutilParseTests {
         #expect(largePhone?["Icon Index"] as? Int == 2)
     }
 
+    @Test(
+        "assetutil reads trees that span several pages",
+        .enabled(if: ProcessLauncher.isAvailable)
+    )
+    func parsesMultiPageTrees() throws {
+        // 1100 colorsets: RENDITIONS and FACETKEYS need three 4096-byte
+        // pages, BITMAPKEYS nine 1024-byte ones.
+        let renditions = (0..<1100).map { i in
+            Rendition(
+                name: String(format: "Color%04d", i),
+                idiom: .universal,
+                scale: nil,
+                appearance: nil,
+                gamut: .sRGB,
+                body: .color(ColorBody(components: [Double(i % 256) / 255, 0, 0, 1], colorSpaceID: 1))
+            )
+        }
+        let car = try CARWriter(deploymentTarget: "16.0", renditions: renditions).write()
+        let carURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("xcasset-multipage-\(UUID().uuidString).car")
+        try car.write(to: carURL)
+        defer { try? FileManager.default.removeItem(at: carURL) }
+
+        let invocation = try ProcessLauncher.run(
+            executable: "/usr/bin/xcrun",
+            arguments: ["assetutil", "--info", carURL.path]
+        )
+        #expect(invocation.exitCode == 0, "\(String(decoding: invocation.stderr, as: UTF8.self))")
+        let entries = try JSONSerialization.jsonObject(with: invocation.stdout) as? [[String: Any]] ?? []
+        #expect(entries.count == 1101)
+        // An entry CoreUI fails to resolve reads as "Corrupt data".
+        let colors = entries.dropFirst().filter { $0["AssetType"] as? String == "Color" }
+        #expect(colors.count == 1100)
+    }
+
     private func assertHeader(_ header: [String: Any]?) throws {
         guard let header else {
             Issue.record("assetutil output missing header entry")
@@ -126,11 +161,17 @@ private enum ProcessLauncher {
         process.standardOutput = stdout
         process.standardError = stderr
         try process.run()
+        // Drain stderr concurrently so neither pipe fills up and blocks the
+        // child (assetutil output for large cars exceeds a pipe buffer).
+        nonisolated(unsafe) var errData = Data()
+        let errDone = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            errData = stderr.fileHandleForReading.readDataToEndOfFile()
+            errDone.signal()
+        }
+        let outData = stdout.fileHandleForReading.readDataToEndOfFile()
+        errDone.wait()
         process.waitUntilExit()
-        return Invocation(
-            exitCode: process.terminationStatus,
-            stdout: stdout.fileHandleForReading.readDataToEndOfFile(),
-            stderr: stderr.fileHandleForReading.readDataToEndOfFile()
-        )
+        return Invocation(exitCode: process.terminationStatus, stdout: outData, stderr: errData)
     }
 }

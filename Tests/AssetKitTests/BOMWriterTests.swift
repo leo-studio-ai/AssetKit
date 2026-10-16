@@ -34,54 +34,82 @@ struct BOMWriterTests {
     @Test("Tree round-trip: parse our own output structurally")
     func treeRoundTrip() {
         var bom = BOMWriter()
-        let entries: [BOMTree.Entry] = [
+        let slot = BOMTree.reserve(in: &bom)
+        let stored = BOMTree.store([
+            .init(key: Data("charlie".utf8), value: Data([0x03])),
             .init(key: Data("alpha".utf8), value: Data([0x01])),
             .init(key: Data("bravo".utf8), value: Data([0x02])),
-            .init(key: Data("charlie".utf8), value: Data([0x03])),
-        ]
-        let treeBlockID = BOMTree.insert(into: &bom, entries: entries)
-        bom.setVariable("TREE", blockID: treeBlockID)
+        ], in: &bom)
+        BOMTree.write(stored, into: slot, of: &bom)
+        bom.setVariable("TREE", blockID: slot.header)
         let data = bom.finalize()
 
-        // Find the tree header block via the variables table
-        let varsOff = Int(readU32BE(data, 0x18))
-        let varsCount = Int(readU32BE(data, varsOff))
-        var cursor = varsOff + 4
-        var treeID: UInt32 = 0
-        for _ in 0..<varsCount {
-            let blockID = readU32BE(data, cursor)
-            cursor += 4
-            let nameLen = Int(data[data.index(data.startIndex, offsetBy: cursor)])
-            cursor += 1
-            let nameRange = cursor..<(cursor + nameLen)
-            let name = String(decoding: data[nameRange.lowerBound..<nameRange.upperBound], as: UTF8.self)
-            cursor += nameLen
-            if name == "TREE" {
-                treeID = blockID
-            }
-        }
-        #expect(treeID != 0)
+        let blocks = blockIndex(data)
+        #expect(variable("TREE", in: data) == slot.header)
+        let header = blocks[Int(slot.header)]
+        #expect(header.count == 29)
+        #expect(readU32BE(data, header.lowerBound) == BOMTree.treeMagic)
+        #expect(readU32BE(data, header.lowerBound + 8) == slot.firstPage)
+        // Keys of different lengths: no inline key area, keyLength -1.
+        #expect(readU32BE(data, header.lowerBound + 21) == 0xFFFF_FFFF)
 
-        // Parse block index to find the tree header block bytes
-        let indexOff = Int(readU32BE(data, 0x10))
-        let blockCount = Int(readU32BE(data, indexOff))
-        var blocks: [(Int, Int)] = []
-        for i in 0..<blockCount {
-            let addr = Int(readU32BE(data, indexOff + 4 + i * 8))
-            let len = Int(readU32BE(data, indexOff + 4 + i * 8 + 4))
-            blocks.append((addr, len))
+        let leaf = blocks[Int(slot.firstPage)]
+        #expect(leaf.count == 4096)
+        #expect(readU16BE(data, leaf.lowerBound) == 1)
+        #expect(readU16BE(data, leaf.lowerBound + 2) == 3)
+        // Entries sorted by key: alpha, bravo, charlie.
+        let firstKeyBlock = blocks[Int(readU32BE(data, leaf.lowerBound + 16))]
+        #expect(data[firstKeyBlock] == Data("alpha".utf8))
+    }
+
+    @Test("Trees larger than one page split under a branch page")
+    func multiPageTree() {
+        var bom = BOMWriter()
+        let slot = BOMTree.reserve(in: &bom)
+        let count = 1200
+        let stored = BOMTree.store((0..<count).map { i in
+            BOMTree.Entry(key: Data(String(format: "key%05d", i).utf8), value: Data([UInt8(i & 0xFF)]))
+        }, in: &bom)
+        BOMTree.write(stored, into: slot, of: &bom)
+        let data = bom.finalize()
+        let blocks = blockIndex(data)
+
+        let root = blocks[Int(readU32BE(data, blocks[Int(slot.header)].lowerBound + 8))]
+        #expect(readU16BE(data, root.lowerBound) == 0, "root is a branch")
+        let separators = Int(readU16BE(data, root.lowerBound + 2))
+        #expect(separators == 2, "1200 keys fill three pages of at most 510")
+        var leafCounts: [Int] = []
+        for i in 0...separators {
+            let child = blocks[Int(readU32BE(data, root.lowerBound + 12 + i * 8))]
+            #expect(readU16BE(data, child.lowerBound) == 1)
+            leafCounts.append(Int(readU16BE(data, child.lowerBound + 2)))
         }
-        let (treeAddr, treeLen) = blocks[Int(treeID)]
-        #expect(treeLen >= 21)
-        let treeMagic = readU32BE(data, treeAddr)
-        #expect(treeMagic == BOMTree.treeMagic)
-        let leafBlockID = Int(readU32BE(data, treeAddr + 8))
-        let (leafAddr, _) = blocks[leafBlockID]
-        // leaf header: isLeaf u16, count u16
-        let isLeaf = readU16BE(data, leafAddr)
-        let count = readU16BE(data, leafAddr + 2)
-        #expect(isLeaf == 1)
-        #expect(count == 3)
+        #expect(leafCounts == [400, 400, 400])
+        #expect(leafCounts.allSatisfy { $0 <= BOMTree.maxKeys(blockSize: 4096) })
+    }
+
+    /// Byte ranges of every block, by block id.
+    private func blockIndex(_ data: Data) -> [Range<Int>] {
+        let indexOff = Int(readU32BE(data, 0x10))
+        let count = Int(readU32BE(data, indexOff))
+        return (0..<count).map { i in
+            let addr = Int(readU32BE(data, indexOff + 4 + i * 8))
+            let len = Int(readU32BE(data, indexOff + 8 + i * 8))
+            return addr..<(addr + len)
+        }
+    }
+
+    private func variable(_ name: String, in data: Data) -> UInt32? {
+        let varsOff = Int(readU32BE(data, 0x18))
+        var cursor = varsOff + 4
+        for _ in 0..<readU32BE(data, varsOff) {
+            let blockID = readU32BE(data, cursor)
+            let nameLen = Int(data[cursor + 4])
+            let found = String(decoding: data[(cursor + 5)..<(cursor + 5 + nameLen)], as: UTF8.self)
+            if found == name { return blockID }
+            cursor += 5 + nameLen
+        }
+        return nil
     }
 
     private func readU32BE(_ data: Data, _ offset: Int) -> UInt32 {

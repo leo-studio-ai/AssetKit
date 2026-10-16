@@ -44,6 +44,12 @@ struct BOMWriter {
         variables.append(Variable(name: name, blockID: blockID))
     }
 
+    /// Replaces the payload of a block reserved earlier with `addBlock`, for
+    /// blocks that must precede data they point to.
+    mutating func setBlock(_ id: UInt32, _ data: Data) {
+        blocks[Int(id)] = Block(data: data)
+    }
+
     /// Smallest index table actool writes; unused slots stay zero.
     static let minimumIndexCount = 256
 

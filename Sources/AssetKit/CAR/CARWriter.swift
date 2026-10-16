@@ -2,12 +2,21 @@ import Foundation
 
 /// Orchestrates the BOM container and CAR-specific blocks/trees.
 ///
-/// Canonical vars-table order is established by call sequence: each
-/// `addBlock` is immediately paired with `setVariable`, and `BOMWriter`
-/// emits the vars table in insertion order. CoreUI's `UIImage(named:)`
-/// lookup walks the vars table in order and rejects catalogs whose
-/// ordering doesn't match the reference shape, so adding a new block out
-/// of sequence here would break iOS lookups silently.
+/// Blocks are allocated in the order actool allocates them (26.6 and 27.0
+/// agree):
+///
+/// 1. CARHEADER
+/// 2. RENDITIONS, FACETKEYS, APPEARANCEKEYS: tree header + first page each
+/// 3. APPEARANCEKEYS entries, dark row first, then FACETKEYS entries
+///    sorted by name (key block, then value block)
+/// 4. KEYFORMAT
+/// 5. RENDITIONS entries, in rendition list order
+/// 6. EXTENDED_METADATA
+/// 7. BITMAPKEYS tree header + first page, then its value blocks
+/// 8. Further tree pages, for trees too large for one page
+///
+/// The vars table lists CARHEADER, RENDITIONS, FACETKEYS, APPEARANCEKEYS,
+/// KEYFORMAT, EXTENDED_METADATA, BITMAPKEYS, in that order.
 struct CARWriter: Sendable {
     var deploymentTarget: String
     var renditions: [Rendition]
@@ -15,11 +24,6 @@ struct CARWriter: Sendable {
     func write() throws -> Data {
         let layout = CARLayout(renditions: renditions)
         var bom = BOMWriter()
-
-        // Canonical vars-table order, established by the call sequence
-        // below: CARHEADER, RENDITIONS, FACETKEYS, APPEARANCEKEYS,
-        // KEYFORMAT, EXTENDED_METADATA, BITMAPKEYS. Reordering or omitting
-        // a `setVariable` here breaks iOS lookups silently.
 
         // KEYFORMAT is catalog-wide and actool only lists the attributes in
         // use: the base eight, plus dimension2 when some rendition carries
@@ -34,54 +38,63 @@ struct CARWriter: Sendable {
         }
         let keyFormat: [AttributeID] = usesIconIndex ? v1KeyFormat : baseKeyFormat
 
-        let headerBlockID = bom.addBlock(CARHeaderBlock.data(renditionCount: UInt32(renditions.count)))
-        bom.setVariable("CARHEADER", blockID: headerBlockID)
-
-        let renditionEntries: [BOMTree.Entry] = renditions.map { rendition in
+        let renditionEntries = renditions.map { rendition in
             BOMTree.Entry(
                 key: RenditionKey(rendition: rendition).encode(format: keyFormat),
                 value: csiData(for: rendition)
             )
         }
-        let renditionsTreeID = BOMTree.insert(into: &bom, entries: renditionEntries)
-        bom.setVariable("RENDITIONS", blockID: renditionsTreeID)
-
         let facetEntries = layout.assets.map { asset in
             BOMTree.Entry(
                 key: Data(asset.name.utf8),
                 value: FacetKeys.value(for: asset.name, kind: asset.kind)
             )
         }
-        let facetTreeID = BOMTree.insert(into: &bom, entries: facetEntries)
-        bom.setVariable("FACETKEYS", blockID: facetTreeID)
+        let appearanceEntries = AppearanceKeys.entries(used: layout.usedAppearances)
+        let bitmapEntries = layout.assets.compactMap { asset -> (key: UInt32, value: Data)? in
+            guard let descriptor = BitmapKeys.descriptor(
+                forAsset: asset.name,
+                renditions: asset.renditions
+            ) else { return nil }
+            return (UInt32(FacetKeys.nameHash(asset.name)), descriptor.encode())
+        }
 
-        let appearanceTreeID = BOMTree.insert(
-            into: &bom,
-            entries: AppearanceKeys.entries(used: layout.usedAppearances)
-        )
-        bom.setVariable("APPEARANCEKEYS", blockID: appearanceTreeID)
-
-        let kfmtBlockID = bom.addBlock(KeyFormatBlock.data(attributes: keyFormat))
-        bom.setVariable("KEYFORMAT", blockID: kfmtBlockID)
-
-        let extendedMetadataBlockID = bom.addBlock(ExtendedMetadata.data(deploymentTarget: deploymentTarget))
-        bom.setVariable("EXTENDED_METADATA", blockID: extendedMetadataBlockID)
-
-        let bitmapAssets: [(name: String, descriptor: BitmapKeys.Descriptor)] =
-            layout.assets.compactMap { asset in
-                guard let descriptor = BitmapKeys.descriptor(
-                    forAsset: asset.name,
-                    renditions: asset.renditions
-                ) else { return nil }
-                return (asset.name, descriptor)
+        let headerID = bom.addBlock(CARHeaderBlock.data(renditionCount: UInt32(renditions.count)))
+        let renditionsTree = BOMTree.reserve(in: &bom)
+        let facetTree = BOMTree.reserve(in: &bom)
+        let appearanceTree = BOMTree.reserve(in: &bom)
+        let sortedByKey = { (entries: [BOMTree.Entry]) in
+            entries.sorted { BOMTree.byteCompare($0.key, $1.key) < 0 }
+        }
+        let storedAppearances = BOMTree.store(appearanceEntries.reversed(), in: &bom)
+        let storedFacets = BOMTree.store(sortedByKey(facetEntries), in: &bom)
+        let keyFormatID = bom.addBlock(KeyFormatBlock.data(attributes: keyFormat))
+        let storedRenditions = BOMTree.store(renditionEntries, in: &bom)
+        let extendedMetadataID = bom.addBlock(ExtendedMetadata.data(deploymentTarget: deploymentTarget))
+        var bitmapTree: BOMTree.Slot?
+        var storedBitmaps: [BOMTree.InlineKeyEntry] = []
+        if !bitmapEntries.isEmpty {
+            bitmapTree = BOMTree.reserve(in: &bom)
+            storedBitmaps = bitmapEntries.map { entry in
+                BOMTree.InlineKeyEntry(key: entry.key, valueBlockID: bom.addBlock(entry.value))
             }
-        if !bitmapAssets.isEmpty {
-            let bitmapKeysTreeID = BOMTree.insertInlineKey(
-                into: &bom,
-                entries: BitmapKeys.entries(for: bitmapAssets),
-                blockSize: 1024
-            )
-            bom.setVariable("BITMAPKEYS", blockID: bitmapKeysTreeID)
+        }
+
+        BOMTree.write(storedRenditions, into: renditionsTree, of: &bom)
+        BOMTree.write(storedFacets, into: facetTree, of: &bom)
+        BOMTree.write(storedAppearances, into: appearanceTree, of: &bom)
+        if let bitmapTree {
+            BOMTree.write(storedBitmaps, into: bitmapTree, of: &bom, blockSize: 1024)
+        }
+
+        bom.setVariable("CARHEADER", blockID: headerID)
+        bom.setVariable("RENDITIONS", blockID: renditionsTree.header)
+        bom.setVariable("FACETKEYS", blockID: facetTree.header)
+        bom.setVariable("APPEARANCEKEYS", blockID: appearanceTree.header)
+        bom.setVariable("KEYFORMAT", blockID: keyFormatID)
+        bom.setVariable("EXTENDED_METADATA", blockID: extendedMetadataID)
+        if let bitmapTree {
+            bom.setVariable("BITMAPKEYS", blockID: bitmapTree.header)
         }
 
         return bom.finalize()
