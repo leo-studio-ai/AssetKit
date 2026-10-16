@@ -50,6 +50,24 @@ struct CSIWriterTests {
         #expect(data.count >= 184)
     }
 
+    @Test("Bitmap rows use the unpadded stride, and MLEC flags opacity", arguments: [255, 128] as [UInt8])
+    func bitmapStrideAndOpacity(alpha: UInt8) throws {
+        // 13 px rows are 52 bytes, not a multiple of 16 or 32.
+        let body = BitmapBody(
+            width: 13, height: 9,
+            pixelsBGRA: (0..<13 * 9).flatMap { _ in [0, 0, 0, alpha] },
+            colorSpaceID: 1,
+            kind: .image,
+            renditionName: "glyph.png"
+        )
+        let data = CSIWriter.bitmap(name: "Glyph", body: body, scaleFactor: 100)
+        func u32LE(_ value: UInt32) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+        // TVL 1007, length 4, bytes per row.
+        #expect(data.range(of: u32LE(1007) + u32LE(4) + u32LE(52)) != nil)
+        let mlec = try #require(data.range(of: Data("MLEC".utf8)))
+        #expect(data[mlec.upperBound..<mlec.upperBound + 4] == u32LE(alpha == 255 ? 3 : 1))
+    }
+
     @Test("Color CSI matches actool 27.0's bytes for an sRGB color")
     func colorBody() {
         // Captured from Xcode 27.0 actool (assetutil reads it as sRGB [1, 0, 0, 1]).
