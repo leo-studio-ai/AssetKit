@@ -45,13 +45,15 @@ struct RenditionKey: Hashable, Sendable {
         case vectorSource = 42
     }
 
-    init(rendition: Rendition) {
+    /// `identifier` defaults to the hash of the rendition's name; CARWriter
+    /// passes the catalog's collision-free value.
+    init(rendition: Rendition, identifier: UInt16? = nil) {
         self.appearance = (rendition.appearance?.darkLuminosity == true) ? 1 : 0
         self.localization = 0
         self.scale = rendition.scale?.rawValueByte ?? 0
         self.idiom = rendition.idiom.rawValueByte
         self.subtype = rendition.subtype ?? 0
-        self.identifier = FacetKeys.nameHash(rendition.name)
+        self.identifier = identifier ?? FacetKeys.nameHash(rendition.name)
         switch rendition.body {
         case .bitmap(let body):
             self.element = Element.bitmap.rawValue

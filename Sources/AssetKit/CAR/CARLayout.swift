@@ -6,6 +6,8 @@ import Foundation
 struct AssetFacts {
     let name: String
     let kind: FacetKeys.Kind
+    /// The asset's NameIdentifier, unique within the catalog.
+    let identifier: UInt16
     let renditions: [Rendition]
 }
 
@@ -24,7 +26,17 @@ struct CARLayout {
 
     init(renditions: [Rendition]) {
         let grouped = Dictionary(grouping: renditions, by: \.name)
+        var taken: Set<UInt16> = []
         self.assets = grouped.keys.sorted().map { name in
+            // Names hash to 16 bits, so distinct names can collide (24 of
+            // "Color0000"..."Color1099" do). The first name in sorted order
+            // keeps its hash, as with actool; later ones take the next free
+            // value. actool picks some other free value by a rule not
+            // reproduced here; lookups only need the value to be unique.
+            var identifier = FacetKeys.nameHash(name)
+            while !taken.insert(identifier).inserted {
+                identifier = identifier == .max ? 1 : identifier + 1
+            }
             // `grouped[name]!` is safe: we are iterating its own keys.
             let assetRenditions = grouped[name]!
             // All renditions for one asset share the same FacetKeys.Kind:
@@ -34,6 +46,7 @@ struct CARLayout {
             return AssetFacts(
                 name: name,
                 kind: Self.facetKind(for: assetRenditions[0]),
+                identifier: identifier,
                 renditions: assetRenditions
             )
         }

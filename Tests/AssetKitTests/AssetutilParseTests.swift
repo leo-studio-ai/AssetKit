@@ -124,6 +124,10 @@ struct AssetutilParseTests {
         // An entry CoreUI fails to resolve reads as "Corrupt data".
         let colors = entries.dropFirst().filter { $0["AssetType"] as? String == "Color" }
         #expect(colors.count == 1100)
+        // 24 of these names share a hash with another; each still resolves
+        // to its own color.
+        #expect(Set(colors.compactMap { $0["Name"] as? String }).count == 1100)
+        #expect(Set(colors.compactMap { $0["NameIdentifier"] as? Int }).count == 1100)
     }
 
     private func assertHeader(_ header: [String: Any]?) throws {

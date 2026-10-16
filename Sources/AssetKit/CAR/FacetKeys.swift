@@ -8,11 +8,10 @@ import Foundation
 /// - `numberOfAttributes u16`
 /// - array of `(attributeName u16, attributeValue u16)`
 enum FacetKeys {
-    static func value(for name: String, kind: Kind) -> Data {
+    static func value(identifier: UInt16, kind: Kind) -> Data {
         var w = ByteWriter()
         w.writeLE(UInt16(0))            // cursorHotSpotX
         w.writeLE(UInt16(0))            // cursorHotSpotY
-        let identifier = nameHash(name)
         let pairs = kind.pairs(identifier: identifier)
         w.writeLE(UInt16(pairs.count))
         for (attrName, attrValue) in pairs {

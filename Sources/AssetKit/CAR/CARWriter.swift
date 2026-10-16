@@ -38,16 +38,18 @@ struct CARWriter: Sendable {
         }
         let keyFormat: [AttributeID] = usesIconIndex ? v1KeyFormat : baseKeyFormat
 
+        let identifiers = Dictionary(uniqueKeysWithValues: layout.assets.map { ($0.name, $0.identifier) })
         let renditionEntries = renditions.map { rendition in
             BOMTree.Entry(
-                key: RenditionKey(rendition: rendition).encode(format: keyFormat),
+                key: RenditionKey(rendition: rendition, identifier: identifiers[rendition.name])
+                    .encode(format: keyFormat),
                 value: csiData(for: rendition)
             )
         }
         let facetEntries = layout.assets.map { asset in
             BOMTree.Entry(
                 key: Data(asset.name.utf8),
-                value: FacetKeys.value(for: asset.name, kind: asset.kind)
+                value: FacetKeys.value(identifier: asset.identifier, kind: asset.kind)
             )
         }
         let appearanceEntries = AppearanceKeys.entries(used: layout.usedAppearances)
@@ -56,7 +58,7 @@ struct CARWriter: Sendable {
                 forAsset: asset.name,
                 renditions: asset.renditions
             ) else { return nil }
-            return (UInt32(FacetKeys.nameHash(asset.name)), descriptor.encode())
+            return (UInt32(asset.identifier), descriptor.encode())
         }
 
         let headerID = bom.addBlock(CARHeaderBlock.data(renditionCount: UInt32(renditions.count)))
