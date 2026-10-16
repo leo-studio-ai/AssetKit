@@ -140,7 +140,12 @@ enum ImageRenderer {
                 )
             }
         }
-        for (group, entries) in groups {
+        // Sorted, so the car's block order (and bytes) do not depend on
+        // dictionary order, which varies between processes.
+        let sortedGroups = groups.sorted {
+            ($0.key.idiom.rawValueByte, $0.key.subtype) < ($1.key.idiom.rawValueByte, $1.key.subtype)
+        }
+        for (group, entries) in sortedGroups {
             out.append(Rendition(
                 name: appIcon.name,
                 idiom: group.idiom,

@@ -92,7 +92,9 @@ struct CatalogLoader: Sendable {
     }
 
     private func walk(_ root: URL, fileManager fm: FileManager, visit: (URL) throws -> Void) throws {
+        // Sorted: directory order differs between file systems.
         let children = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
         for child in children {
             let values = try child.resourceValues(forKeys: [.isDirectoryKey])
             guard values.isDirectory == true else { continue }
