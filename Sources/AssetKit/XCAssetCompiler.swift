@@ -67,8 +67,17 @@ public struct XCAssetCompiler: Sendable {
         case macOS
     }
 
+    /// An iOS device family, as actool's `--target-device`.
+    public enum TargetDevice: Sendable, Hashable {
+        case iphone
+        case ipad
+    }
+
     public var platform: Platform
     public var deploymentTarget: String
+    /// The iOS device families the car serves (`TARGETED_DEVICE_FAMILY`).
+    /// Ignored on macOS.
+    public var targetDevices: Set<TargetDevice>
     /// Strategy used to rasterise `.svg` sources to PNG bytes. Defaults to
     /// `RsvgConvertRasterizer`, which shells out to `rsvg-convert`. Replace
     /// when you need a different rasteriser (no PATH dep, different
@@ -78,10 +87,12 @@ public struct XCAssetCompiler: Sendable {
     public init(
         platform: Platform = .iOS,
         deploymentTarget: String,
+        targetDevices: Set<TargetDevice> = [.iphone, .ipad],
         svgRasterizer: any SVGRasterizer = RsvgConvertRasterizer()
     ) {
         self.platform = platform
         self.deploymentTarget = deploymentTarget
+        self.targetDevices = targetDevices
         self.svgRasterizer = svgRasterizer
     }
 
@@ -114,11 +125,18 @@ public struct XCAssetCompiler: Sendable {
             switch platform {
             case .iOS:
                 var looseFiles: [LooseFile] = []
-                for file in iconFiles {
+                for file in iconFiles where !file.singleSize && file.appearance == nil {
                     let suffix = file.scale == 1 ? "" : "@\(file.scale)x"
                     let target = "\(file.outputName)\(suffix).png"
                     let data = try Data(contentsOf: file.sourceURL)
                     looseFiles.append(LooseFile(name: target, data: data))
+                }
+                if let source = plist.singleSizeSource {
+                    let png = try Data(contentsOf: source)
+                    looseFiles.append(LooseFile(
+                        name: "\(appIcon.name)60x60@2x.png", data: try PNGSource.downscaled(png, to: 120)))
+                    looseFiles.append(LooseFile(
+                        name: "\(appIcon.name)76x76@2x~ipad.png", data: try PNGSource.downscaled(png, to: 152)))
                 }
                 appIconBundle = AppIconBundle(
                     primaryIconName: plist.iconName,
@@ -142,7 +160,7 @@ public struct XCAssetCompiler: Sendable {
         let writer = CARWriter(
             platform: platform,
             deploymentTarget: deploymentTarget,
-            renditions: Self.select(renditions, for: platform)
+            renditions: Self.select(renditions, for: platform, targetDevices: targetDevices)
         )
         let bytes = try writer.write()
 
@@ -150,13 +168,21 @@ public struct XCAssetCompiler: Sendable {
     }
 
     /// The renditions `platform` uses, as actool picks them. iOS drops
-    /// `mac` entries. macOS keeps `universal` and `mac` entries at 1x and
-    /// 2x; its keys carry no idiom, so a `mac` entry replaces the
-    /// `universal` one for the same slot.
-    static func select(_ renditions: [Rendition], for platform: Platform) -> [Rendition] {
+    /// `mac` entries, and `iphone` or `ipad` entries for devices it does not
+    /// target unless the asset has none for a targeted device. macOS keeps
+    /// `universal` and `mac` entries at 1x and 2x; its keys carry no idiom,
+    /// so a `mac` entry replaces the `universal` one for the same slot.
+    static func select(
+        _ renditions: [Rendition], for platform: Platform, targetDevices: Set<TargetDevice> = [.iphone, .ipad]
+    ) -> [Rendition] {
         switch platform {
         case .iOS:
-            return renditions.filter { $0.idiom != .mac }
+            let targeted = Set(targetDevices.map { $0 == .iphone ? Idiom.iphone : .ipad })
+            let ios = renditions.filter { $0.idiom != .mac }
+            let servesTarget = Set(ios.filter { targeted.contains($0.idiom) }.map(\.name))
+            return ios.filter {
+                ($0.idiom != .iphone && $0.idiom != .ipad) || targeted.contains($0.idiom) || !servesTarget.contains($0.name)
+            }
         case .macOS:
             let candidates = renditions.filter {
                 ($0.idiom == .universal || $0.idiom == .mac) && $0.scale != .x3

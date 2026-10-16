@@ -85,7 +85,7 @@ enum ImageRenderer {
                 assetName: appIcon.name,
                 idiom: file.idiom,
                 scale: scale,
-                appearance: nil,
+                appearance: file.appearance,
                 gamut: .sRGB,
                 filename: filename,
                 kind: .appIcon
@@ -106,7 +106,7 @@ enum ImageRenderer {
         // 1792 variant is emitted (second oracle run).
         let largePhonePointSize = 90.0
         let hasLargePhoneVariant = files.contains {
-            $0.idiom == .iphone && $0.pointSize == 60 && $0.scale == 3
+            $0.idiom == .iphone && $0.pointSize == 60 && $0.scale == 3 && $0.appearance == nil
         }
         var sizes = Set(files.map(\.pointSize))
         if hasLargePhoneVariant { sizes.insert(largePhonePointSize) }
@@ -126,7 +126,7 @@ enum ImageRenderer {
                 &groups, idiom: file.idiom, subtype: 0,
                 pointSize: UInt32(file.pointSize), index: UInt32(icon.iconIndex!)
             )
-            if file.idiom == .iphone, file.pointSize == 60, file.scale == 3 {
+            if file.idiom == .iphone, file.pointSize == 60, file.scale == 3, file.appearance == nil {
                 // The 90 pt subtype-1792 home icon reuses the 60 pt @3x
                 // image verbatim (both are 180 px); only its key differs.
                 var large = rendition

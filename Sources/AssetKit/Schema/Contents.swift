@@ -110,6 +110,7 @@ struct AppIconContents: Codable, Sendable {
         var filename: String?
         var role: String?
         var subtype: String?
+        var appearances: [Appearance]?
 
         var pointSize: (Double, Double)? {
             let parts = size.split(separator: "x")

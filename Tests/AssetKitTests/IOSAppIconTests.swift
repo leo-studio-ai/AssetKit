@@ -39,4 +39,25 @@ struct IOSAppIconTests {
         #expect(!mixed.looseFiles.contains { $0.name.hasPrefix("AppIcon16x16") })
         #expect(NSDictionary(dictionary: mixed.infoPlistAdditions) == NSDictionary(dictionary: alone.infoPlistAdditions))
     }
+
+    @Test("Icon renditions follow the target devices, as actool's --target-device")
+    func targetDevices() async throws {
+        let fixtures = try #require(Bundle.module.url(forResource: "Fixtures", withExtension: nil))
+        func renditions(_ catalog: String) async throws -> [Rendition] {
+            let loaded = try await CatalogLoader().load(catalog: fixtures.appendingPathComponent(catalog))
+            let icon = try #require(loaded.appIcon)
+            return try ImageRenderer.appIconRenditions(for: icon, files: AppIconPlistEmitter.emit(icon).iconFiles)
+        }
+        func idioms(_ renditions: [Rendition], _ devices: Set<XCAssetCompiler.TargetDevice>) -> Set<Idiom> {
+            Set(XCAssetCompiler.select(renditions, for: .iOS, targetDevices: devices).map(\.idiom))
+        }
+
+        // A single-size icon keys both idioms; actool keeps the targeted ones.
+        let singleSize = try await renditions("iOS.xcassets")
+        #expect(idioms(singleSize, [.iphone, .ipad]) == [.iphone, .ipad])
+        #expect(idioms(singleSize, [.iphone]) == [.iphone])
+        #expect(idioms(singleSize, [.ipad]) == [.ipad])
+        // An icon set with only iPhone entries still ships them for iPad.
+        #expect(idioms(try await renditions("Test.xcassets"), [.ipad]) == [.iphone])
+    }
 }

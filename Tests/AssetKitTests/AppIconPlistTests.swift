@@ -1,4 +1,5 @@
 import Foundation
+import PNG
 import Testing
 @testable import AssetKit
 
@@ -80,6 +81,35 @@ struct AppIconPlistTests {
         let appIcon = LoadedAppIcon(name: "AppIcon", directory: tmp, contents: contents)
         #expect(throws: XCAssetCompilerError.self) {
             _ = try AppIconPlistEmitter.emit(appIcon)
+        }
+    }
+
+    @Test("A single-size icon compiles for iPhone and iPad like actool")
+    func singleSize() async throws {
+        let catalog = try #require(Bundle.module.url(
+            forResource: "iOS", withExtension: "xcassets", subdirectory: "Fixtures"))
+        let result = try await XCAssetCompiler(deploymentTarget: "16.0", svgRasterizer: StubSVGRasterizer())
+            .compile(catalog: catalog)
+        let bundle = try #require(result.appIconBundle)
+
+        // actool 26.6's partial Info.plist for the same icon.
+        let icons = bundle.infoPlistAdditions["CFBundleIcons"] as? [String: any Sendable]
+        let primary = icons?["CFBundlePrimaryIcon"] as? [String: any Sendable]
+        #expect(primary?["CFBundleIconFiles"] as? [String] == ["AppIcon60x60"])
+        let ipad = bundle.infoPlistAdditions["CFBundleIcons~ipad"] as? [String: any Sendable]
+        let ipadPrimary = ipad?["CFBundlePrimaryIcon"] as? [String: any Sendable]
+        #expect(ipadPrimary?["CFBundleIconFiles"] as? [String] == ["AppIcon60x60", "AppIcon76x76"])
+
+        // The loose PNGs are the 1024 px source scaled to 120 and 152 px.
+        #expect(bundle.looseFiles.map(\.name) == ["AppIcon60x60@2x.png", "AppIcon76x76@2x~ipad.png"])
+        for (file, size) in zip(bundle.looseFiles, [120, 152]) {
+            var stream = MemoryBytestream(bytes: [UInt8](file.data))
+            let image = try PNG.Image.decompress(stream: &stream)
+            #expect(image.size == (x: size, y: size))
+            // Orange corner, white center.
+            let pixels = image.unpack(as: PNG.RGBA<UInt8>.self)
+            #expect(pixels[0] == PNG.RGBA(255, 140, 0, 255))
+            #expect(pixels[size / 2 * size + size / 2] == PNG.RGBA(255, 255, 255, 255))
         }
     }
 }
