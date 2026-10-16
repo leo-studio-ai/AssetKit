@@ -16,24 +16,25 @@ public struct CompileResult: Sendable {
     }
 }
 
-/// iOS-app-bundle glue derived from the catalog's `.appiconset`. The .car
-/// alone is not enough to ship an iOS app icon: SpringBoard's icon-render
-/// pipeline falls back to a set of loose PNGs in the bundle root, and the
-/// `Info.plist` must declare them.
+/// App-bundle glue derived from the catalog's `.appiconset`. The .car alone
+/// is not enough to ship an app icon: on iOS, SpringBoard's icon-render
+/// pipeline falls back to a set of loose PNGs in the bundle root, and on
+/// macOS Finder reads an `.icns`; the `Info.plist` must declare them.
 public struct AppIconBundle: Sendable {
     /// The basename of the `.appiconset` (e.g. "AppIcon"), used as the
     /// `CFBundleIconName` value.
     public var primaryIconName: String
 
-    /// Plist keys to merge into the app's `Info.plist`. Includes
+    /// Plist keys to merge into the app's `Info.plist`. On iOS:
     /// `CFBundleIconName`, `CFBundleIcons`, `CFBundleIcons~ipad`, and the
-    /// flat `CFBundleIconFiles` fallback list.
+    /// flat `CFBundleIconFiles` fallback list. On macOS: `CFBundleIconFile`
+    /// and `CFBundleIconName`.
     public var infoPlistAdditions: [String: any Sendable]
 
-    /// Loose PNG files that must be copied into the app bundle root
-    /// alongside `Assets.car`, named per `CFBundleIconFiles` entries (e.g.
-    /// `AppIcon60x60@2x.png`). SpringBoard's icon-rendering pipeline falls
-    /// back to these when it does not resolve the icon through the car.
+    /// Files that must be copied next to `Assets.car`: on iOS the loose PNGs
+    /// named per `CFBundleIconFiles` (e.g. `AppIcon60x60@2x.png`), which
+    /// SpringBoard falls back to when it does not resolve the icon through
+    /// the car; on macOS `<name>.icns`.
     public var looseFiles: [LooseFile]
 
     public init(
@@ -103,21 +104,39 @@ public struct XCAssetCompiler: Sendable {
         var appIconBundle: AppIconBundle?
         if let appIcon = loaded.appIcon {
             let plist = try AppIconPlistEmitter.emit(appIcon)
-            renditions.append(contentsOf: try ImageRenderer.appIconRenditions(for: appIcon, files: plist.iconFiles))
+            // Icon Index ranks the sizes of the icons this platform uses, and
+            // only those ship. iOS leaves out `mac` entries, as actool does.
+            let iconFiles = platform == .macOS
+                ? plist.iconFiles.filter { $0.idiom == .mac || $0.idiom == .universal }
+                : plist.iconFiles.filter { $0.idiom != .mac }
+            renditions.append(contentsOf: try ImageRenderer.appIconRenditions(for: appIcon, files: iconFiles))
 
-            var looseFiles: [LooseFile] = []
-            for file in plist.iconFiles {
-                let suffix = file.scale == 1 ? "" : "@\(file.scale)x"
-                let target = "\(file.outputName)\(suffix).png"
-                let data = try Data(contentsOf: file.sourceURL)
-                looseFiles.append(LooseFile(name: target, data: data))
+            switch platform {
+            case .iOS:
+                var looseFiles: [LooseFile] = []
+                for file in iconFiles {
+                    let suffix = file.scale == 1 ? "" : "@\(file.scale)x"
+                    let target = "\(file.outputName)\(suffix).png"
+                    let data = try Data(contentsOf: file.sourceURL)
+                    looseFiles.append(LooseFile(name: target, data: data))
+                }
+                appIconBundle = AppIconBundle(
+                    primaryIconName: plist.iconName,
+                    infoPlistAdditions: plist.infoPlistAdditions,
+                    looseFiles: looseFiles
+                )
+            case .macOS:
+                // Finder and the Dock read CFBundleIconFile's icns; AppKit
+                // resolves CFBundleIconName through the car.
+                appIconBundle = AppIconBundle(
+                    primaryIconName: appIcon.name,
+                    infoPlistAdditions: [
+                        "CFBundleIconFile": appIcon.name,
+                        "CFBundleIconName": appIcon.name,
+                    ],
+                    looseFiles: [LooseFile(name: "\(appIcon.name).icns", data: try IcnsWriter.write(iconFiles))]
+                )
             }
-
-            appIconBundle = AppIconBundle(
-                primaryIconName: plist.iconName,
-                infoPlistAdditions: plist.infoPlistAdditions,
-                looseFiles: looseFiles
-            )
         }
 
         let writer = CARWriter(

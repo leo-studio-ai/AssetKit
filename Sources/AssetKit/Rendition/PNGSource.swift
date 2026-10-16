@@ -4,7 +4,7 @@ import PNG
 /// In-memory adapter for swift-png's `PNG.BytestreamSource`. Lets us decode
 /// PNG bytes that come from a `Data` buffer (e.g. fresh output from an SVG
 /// rasteriser) without round-tripping through a temp file.
-private struct MemoryBytestream: PNG.BytestreamSource {
+struct MemoryBytestream: PNG.BytestreamSource {
     var bytes: [UInt8]
     var offset: Int = 0
     mutating func read(count: Int) -> [UInt8]? {
