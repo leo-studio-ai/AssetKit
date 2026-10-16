@@ -130,6 +130,51 @@ struct AssetutilParseTests {
         #expect(Set(colors.compactMap { $0["NameIdentifier"] as? Int }).count == 1100)
     }
 
+    @Test(
+        "assetutil reads a macOS car keyed like actool's",
+        .enabled(if: ProcessLauncher.isAvailable)
+    )
+    func parsesMacOSCar() throws {
+        func color(_ idiom: Idiom, _ red: Double, dark: Bool = false) -> Rendition {
+            Rendition(
+                name: "Accent", idiom: idiom, scale: nil, appearance: dark ? .dark : nil, gamut: .sRGB,
+                body: .color(ColorBody(components: [red, 0, 0, 1], colorSpaceID: 1))
+            )
+        }
+        // The mac entry replaces the universal one; the iPhone one is dropped.
+        let renditions = XCAssetCompiler.select(
+            [color(.universal, 0.25), color(.mac, 0.5), color(.iphone, 0.75), color(.universal, 1, dark: true)],
+            for: .macOS
+        )
+        // actool keeps only 1x and 2x on macOS.
+        var triple = color(.universal, 0.25)
+        triple.scale = .x3
+        #expect(XCAssetCompiler.select([triple], for: .macOS).isEmpty)
+        let car = try CARWriter(platform: .macOS, deploymentTarget: "15.0", renditions: renditions).write()
+        let carURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("xcasset-macos-\(UUID().uuidString).car")
+        try car.write(to: carURL)
+        defer { try? FileManager.default.removeItem(at: carURL) }
+
+        let invocation = try ProcessLauncher.run(
+            executable: "/usr/bin/xcrun",
+            arguments: ["assetutil", "--info", carURL.path]
+        )
+        #expect(invocation.exitCode == 0, "\(String(decoding: invocation.stderr, as: UTF8.self))")
+        let entries = try JSONSerialization.jsonObject(with: invocation.stdout) as? [[String: Any]] ?? []
+        let header = entries.first ?? [:]
+        #expect(header["Platform"] as? String == "macosx")
+        #expect(header["Appearances"] as? [String: Int]
+            == ["NSAppearanceNameSystem": 0, "NSAppearanceNameDarkAqua": 1])
+        #expect(header["Key Format"] as? [String] == [
+            "kCRThemeAppearanceName", "kCRThemeLocalizationName", "kCRThemeElementName",
+            "kCRThemePartName", "kCRThemeSizeName", "kCRThemeIdentifierName",
+            "kCRThemeLayerName", "kCRThemeScaleName",
+        ])
+        let reds = entries.dropFirst().compactMap { ($0["Color components"] as? [Double])?.first }
+        #expect(reds.sorted() == [0.5, 1])
+    }
+
     private func assertHeader(_ header: [String: Any]?) throws {
         guard let header else {
             Issue.record("assetutil output missing header entry")

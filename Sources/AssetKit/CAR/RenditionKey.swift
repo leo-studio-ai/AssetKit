@@ -144,6 +144,8 @@ struct RenditionKey: Hashable, Sendable {
         case .identifier: identifier
         case .element: element
         case .part: part
+        // Never set by AssetKit; actool keys them at 0 too.
+        case .size, .layer: 0
         }
     }
 

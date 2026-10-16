@@ -8,32 +8,28 @@ import Foundation
 /// in a rendition key must have a row here, or the rendition lookup
 /// silently fails (UIImage(named:) returns nil with no error).
 ///
-/// **Platform difference:** iOS uses `UIAppearanceAny` / `UIAppearanceDark`.
-/// macOS uses `NSAppearanceNameAqua` / `NSAppearanceNameDarkAqua`. This
-/// library targets iOS app catalogs only, so we register the UIAppearance*
-/// names. The reference `actool` output only emits the rows for appearances
-/// actually used in the catalog (catalogs with no dark variants omit the
-/// `UIAppearanceDark` row entirely); we mirror that behaviour by passing
-/// the catalog's used-appearances set to `entries(used:)`.
+/// iOS names the appearances `UIAppearanceAny` / `UIAppearanceDark`; macOS
+/// names them `NSAppearanceNameSystem` / `NSAppearanceNameDarkAqua`. actool
+/// only emits the dark row when a rendition uses it. On iOS the any row is
+/// always present; on macOS a catalog without dark renditions has no
+/// APPEARANCEKEYS tree at all (actool 26.6), which `entries` signals by
+/// returning no rows.
 enum AppearanceKeys {
     static let any: UInt16 = 0
     static let dark: UInt16 = 1
 
-    static func entries(used: Set<UInt16>) -> [BOMTree.Entry] {
-        var rows: [BOMTree.Entry] = []
-        // `UIAppearanceAny` (id=0) is always present in the reference, even
-        // when every rendition has an explicit appearance, because CoreUI
-        // packs `appearance=0` as the default-variant marker in rendition
-        // keys regardless of whether a dark variant exists.
-        rows.append(BOMTree.Entry(
-            key: Data("UIAppearanceAny".utf8),
-            value: Self.encodeID(any)
-        ))
-        if used.contains(dark) {
-            rows.append(BOMTree.Entry(
-                key: Data("UIAppearanceDark".utf8),
-                value: Self.encodeID(dark)
-            ))
+    static func entries(used: Set<UInt16>, platform: XCAssetCompiler.Platform = .iOS) -> [BOMTree.Entry] {
+        let usesDark = used.contains(dark)
+        let names: (any: String, dark: String)
+        switch platform {
+        case .iOS: names = ("UIAppearanceAny", "UIAppearanceDark")
+        case .macOS:
+            guard usesDark else { return [] }
+            names = ("NSAppearanceNameSystem", "NSAppearanceNameDarkAqua")
+        }
+        var rows = [BOMTree.Entry(key: Data(names.any.utf8), value: encodeID(any))]
+        if usesDark {
+            rows.append(BOMTree.Entry(key: Data(names.dark.utf8), value: encodeID(dark)))
         }
         return rows
     }

@@ -7,7 +7,9 @@ import Foundation
 ///
 /// 1. CARHEADER
 /// 2. RENDITIONS, FACETKEYS, APPEARANCEKEYS: tree header + first page each
-/// 3. APPEARANCEKEYS entries, dark row first, then FACETKEYS entries
+///    (macOS catalogs without dark renditions have no APPEARANCEKEYS)
+/// 3. APPEARANCEKEYS entries (dark row first on iOS, last on macOS), then
+///    FACETKEYS entries
 ///    sorted by name (key block, then value block)
 /// 4. KEYFORMAT
 /// 5. RENDITIONS entries, in rendition list order
@@ -18,6 +20,7 @@ import Foundation
 /// The vars table lists CARHEADER, RENDITIONS, FACETKEYS, APPEARANCEKEYS,
 /// KEYFORMAT, EXTENDED_METADATA, BITMAPKEYS, in that order.
 struct CARWriter: Sendable {
+    var platform: XCAssetCompiler.Platform = .iOS
     var deploymentTarget: String
     var renditions: [Rendition]
 
@@ -36,7 +39,10 @@ struct CARWriter: Sendable {
             }
             return false
         }
-        let keyFormat: [AttributeID] = usesIconIndex ? v1KeyFormat : baseKeyFormat
+        let keyFormat: [AttributeID] = switch platform {
+        case .iOS: usesIconIndex ? v1KeyFormat : baseKeyFormat
+        case .macOS: macKeyFormat(iconIndex: usesIconIndex)
+        }
 
         let identifiers = Dictionary(uniqueKeysWithValues: layout.assets.map { ($0.name, $0.identifier) })
         let keys = renditions.map { RenditionKey(rendition: $0, identifier: identifiers[$0.name]) }
@@ -49,7 +55,7 @@ struct CARWriter: Sendable {
                 value: FacetKeys.value(identifier: asset.identifier, kind: asset.kind)
             )
         }
-        let appearanceEntries = AppearanceKeys.entries(used: layout.usedAppearances)
+        let appearanceEntries = AppearanceKeys.entries(used: layout.usedAppearances, platform: platform)
         // actool writes a BITMAPKEYS row for every asset.
         let keysByIdentifier = Dictionary(grouping: keys, by: \.identifier)
         let bitmapEntries = layout.assets.map { asset in
@@ -59,18 +65,27 @@ struct CARWriter: Sendable {
             )
         }
 
-        let headerID = bom.addBlock(CARHeaderBlock.data(renditionCount: UInt32(renditions.count)))
+        let headerID = bom.addBlock(CARHeaderBlock.data(
+            renditionCount: UInt32(renditions.count),
+            keySemantics: platform == .macOS ? 1 : 2
+        ))
         let renditionsTree = BOMTree.reserve(in: &bom)
         let facetTree = BOMTree.reserve(in: &bom)
-        let appearanceTree = BOMTree.reserve(in: &bom)
+        let appearanceTree = appearanceEntries.isEmpty ? nil : BOMTree.reserve(in: &bom)
         let sortedByKey = { (entries: [BOMTree.Entry]) in
             entries.sorted { BOMTree.byteCompare($0.key, $1.key) < 0 }
         }
-        let storedAppearances = BOMTree.store(appearanceEntries.reversed(), in: &bom)
+        // actool 27.0 stores the dark row first on iOS and last on macOS
+        // (26.6 put it first on both); no reader depends on this order.
+        let storedAppearances = BOMTree.store(
+            platform == .iOS ? appearanceEntries.reversed() : appearanceEntries, in: &bom)
         let storedFacets = BOMTree.store(sortedByKey(facetEntries), in: &bom)
         let keyFormatID = bom.addBlock(KeyFormatBlock.data(attributes: keyFormat))
         let storedRenditions = BOMTree.store(renditionEntries, in: &bom)
-        let extendedMetadataID = bom.addBlock(ExtendedMetadata.data(deploymentTarget: deploymentTarget))
+        let extendedMetadataID = bom.addBlock(ExtendedMetadata.data(
+            deploymentTarget: deploymentTarget,
+            platform: platform == .macOS ? "macosx" : "ios"
+        ))
         var bitmapTree: BOMTree.Slot?
         var storedBitmaps: [BOMTree.InlineKeyEntry] = []
         if !bitmapEntries.isEmpty {
@@ -82,7 +97,9 @@ struct CARWriter: Sendable {
 
         BOMTree.write(storedRenditions, into: renditionsTree, of: &bom)
         BOMTree.write(storedFacets, into: facetTree, of: &bom)
-        BOMTree.write(storedAppearances, into: appearanceTree, of: &bom)
+        if let appearanceTree {
+            BOMTree.write(storedAppearances, into: appearanceTree, of: &bom)
+        }
         if let bitmapTree {
             BOMTree.write(storedBitmaps, into: bitmapTree, of: &bom, blockSize: 1024)
         }
@@ -90,7 +107,9 @@ struct CARWriter: Sendable {
         bom.setVariable("CARHEADER", blockID: headerID)
         bom.setVariable("RENDITIONS", blockID: renditionsTree.header)
         bom.setVariable("FACETKEYS", blockID: facetTree.header)
-        bom.setVariable("APPEARANCEKEYS", blockID: appearanceTree.header)
+        if let appearanceTree {
+            bom.setVariable("APPEARANCEKEYS", blockID: appearanceTree.header)
+        }
         bom.setVariable("KEYFORMAT", blockID: keyFormatID)
         bom.setVariable("EXTENDED_METADATA", blockID: extendedMetadataID)
         if let bitmapTree {

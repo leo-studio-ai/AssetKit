@@ -59,6 +59,14 @@ public struct LooseFile: Sendable {
 }
 
 public struct XCAssetCompiler: Sendable {
+    /// The platform the catalog is compiled for. It decides which idioms
+    /// are kept and how the car is keyed.
+    public enum Platform: Sendable {
+        case iOS
+        case macOS
+    }
+
+    public var platform: Platform
     public var deploymentTarget: String
     /// Strategy used to rasterise `.svg` sources to PNG bytes. Defaults to
     /// `RsvgConvertRasterizer`, which shells out to `rsvg-convert`. Replace
@@ -67,9 +75,11 @@ public struct XCAssetCompiler: Sendable {
     public var svgRasterizer: any SVGRasterizer
 
     public init(
+        platform: Platform = .iOS,
         deploymentTarget: String,
         svgRasterizer: any SVGRasterizer = RsvgConvertRasterizer()
     ) {
+        self.platform = platform
         self.deploymentTarget = deploymentTarget
         self.svgRasterizer = svgRasterizer
     }
@@ -110,9 +120,41 @@ public struct XCAssetCompiler: Sendable {
             )
         }
 
-        let writer = CARWriter(deploymentTarget: deploymentTarget, renditions: renditions)
+        let writer = CARWriter(
+            platform: platform,
+            deploymentTarget: deploymentTarget,
+            renditions: Self.select(renditions, for: platform)
+        )
         let bytes = try writer.write()
 
         return CompileResult(carData: bytes, appIconBundle: appIconBundle)
+    }
+
+    /// The renditions `platform` uses, as actool picks them. iOS drops
+    /// `mac` entries. macOS keeps `universal` and `mac` entries at 1x and
+    /// 2x; its keys carry no idiom, so a `mac` entry replaces the
+    /// `universal` one for the same slot.
+    static func select(_ renditions: [Rendition], for platform: Platform) -> [Rendition] {
+        switch platform {
+        case .iOS:
+            return renditions.filter { $0.idiom != .mac }
+        case .macOS:
+            let candidates = renditions.filter {
+                ($0.idiom == .universal || $0.idiom == .mac) && $0.scale != .x3
+            }
+            let macSlots = Set(candidates.filter { $0.idiom == .mac }.map(slot))
+            return candidates.filter { $0.idiom == .mac || !macSlots.contains(slot($0)) }
+        }
+    }
+
+    private static func slot(_ rendition: Rendition) -> SlotKey {
+        var key = RenditionKey(rendition: rendition)
+        key.idiom = 0
+        return SlotKey(name: rendition.name, key: key)
+    }
+
+    private struct SlotKey: Hashable {
+        var name: String
+        var key: RenditionKey
     }
 }

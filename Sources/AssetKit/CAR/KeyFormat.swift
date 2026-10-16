@@ -8,8 +8,10 @@ import Foundation
 enum AttributeID: UInt32 {
     case element = 1
     case part = 2
+    case size = 3
     case appearance = 7
     case dimension2 = 9
+    case layer = 11
     case scale = 12
     case localization = 13
     case idiom = 15
@@ -50,6 +52,15 @@ let v1KeyFormat: [AttributeID] = [
     .element,
     .part,
 ]
+
+/// macOS KEYFORMAT (actool 26.6): no idiom or subtype, and the size and
+/// layer attributes, which AssetKit always keys at 0. `dimension2` (Icon
+/// Index) is present only in catalogs with an app icon.
+func macKeyFormat(iconIndex: Bool) -> [AttributeID] {
+    [.appearance, .localization, .element, .part, .size, .identifier]
+        + (iconIndex ? [.dimension2] : [])
+        + [.layer, .scale]
+}
 
 /// `kfmt` block payload.
 enum KeyFormatBlock {
